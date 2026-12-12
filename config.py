@@ -1,4 +1,4 @@
-APP_VERSION = "2.5.0"
+APP_VERSION = "2.6.0"
 
 # ------------------------------------------------------------
 # PV Catalogue
@@ -32,6 +32,17 @@ PV_OPTIONS = [
         "temp_coeff_per_c": -0.0035,
         "noct_c": 45.0,
         "price_sar": 650.0,
+        # Datasheet values used ONLY for the electrical (string) design and
+        # the roof area; they do not change the energy simulation.
+        # Reference module: LONGi Hi-MO 5m LR5-72HPH-550M (STC values).
+        "datasheet_model": "LONGi LR5-72HPH-550M",
+        "voc_v": 49.80,
+        "vmp_v": 41.95,
+        "isc_a": 13.98,
+        "imp_a": 13.12,
+        "voc_temp_coeff_per_c": -0.0027,
+        "length_m": 2.256,
+        "width_m": 1.133,
     },
     {
         "id": "PV600",
@@ -205,6 +216,21 @@ SYSTEM = {
     "inverter_max_dc_ac_ratio": 1.25,
     "inverter_standard_sizes_kw": [1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0],
     "balance_of_system_cost_sar": 5000.0,
+
+    # PV input limits of ONE hybrid inverter unit (reference: Deye
+    # SUN-5/6/8/10/12K-SG04LP3-EU datasheet). Used only to design the PV
+    # strings; one string is connected to each MPPT input.
+    "inverter_pv_max_dc_v": 800.0,
+    "inverter_mppt_min_v": 200.0,
+    "inverter_mppt_max_v": 650.0,
+    "inverter_mppt_per_unit": 2,
+    # maximum battery charge / discharge current of one unit, by unit size (kW)
+    "inverter_battery_current_a": {5.0: 120.0, 6.0: 150.0, 8.0: 190.0, 10.0: 210.0, 12.0: 240.0},
+    # design temperatures for the string voltage check
+    "pv_design_min_cell_c": 0.0,    # coldest morning (Abha 2025 hourly minimum: 3.6 degC)
+    "pv_design_max_cell_c": 70.0,   # hottest cell temperature
+    # gross roof area / net module area (row spacing, access paths)
+    "roof_area_factor": 1.3,
 
     # Maximum number of units of each selected technology
     "max_pv_panels": 150,

@@ -82,11 +82,15 @@ export function renderBlockDiagram(container, scenario) {
   });
 
   // ---- wires first (boxes are drawn on top)
-  // PV -> MPPT -> bus
+  // PV -> MPPT -> bus. With datasheet values the PV strings are shown at
+  // their own (high) DC voltage; otherwise the power as a bus current.
+  const arr = design.pv_array;
   wire(svg, [[130, 98], [130, 140]], { color: "var(--pv)", off: noPv,
-    label: `${num(rec.pv_kw, 2)} kW`, lx: 140, ly: 124 });
+    label: arr
+      ? `${arr.strings} × ${arr.modules_per_string_min}–${arr.modules_per_string_max} • ≤ ${num(arr.voc_cold_max_v, 0)} V`
+      : `${num(rec.pv_kw, 2)} kW`, lx: 140, ly: 124 });
   wire(svg, [[130, 200], [130, 246]], { color: "var(--pv)", off: noPv,
-    label: `${num(cur.pv_a, 0)} A`, lx: 140, ly: 228 });
+    label: arr ? `${num(rec.pv_kw, 2)} kW` : `${num(cur.pv_a, 0)} A`, lx: 140, ly: 228 });
   // wind -> rectifier -> bus
   wire(svg, [[390, 98], [390, 140]], { color: "var(--wind)", off: noWind,
     label: `${num(rec.wind_kw, 2)} kW`, lx: 400, ly: 124 });
@@ -124,7 +128,8 @@ export function renderBlockDiagram(container, scenario) {
     lines: [`${num(rec.wind_turbines, 0)} × ${num(rec.wind_turbine_kw, 1)} kW`,
             `= ${num(rec.wind_kw, 2)} kW`] });
   box(svg, { x: 20, y: 140, w: 220, h: 60, color: "var(--pv)", off: noPv,
-    title: t("design.d.mppt"), lines: [`DC → ${v} V DC`] });
+    title: t("design.d.mppt"),
+    lines: [arr ? `${num(arr.mppt_range_v[0], 0)}–${num(arr.mppt_range_v[1], 0)} V → ${v} V DC` : `DC → ${v} V DC`] });
   box(svg, { x: 280, y: 140, w: 220, h: 60, color: "var(--wind)", off: noWind,
     title: t("design.d.rect"), lines: [`AC → ${v} V DC`] });
 

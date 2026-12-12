@@ -19,6 +19,10 @@ Battery bank (LiFePO4)
     packs in parallel       = number of batteries chosen by PSO
     bank capacity (Ah)      = nominal kWh x 1000 / pack voltage
 
+PV strings (when the module datasheet values are given in config.py)
+    modules per string from the inverter MPPT and maximum DC voltage limits,
+    one string per MPPT input; net and gross roof area.
+
 Currents (I = P / V)
     on the DC bus at the full power of ONE inverter unit, at the C-rate limits of the
     battery, and of the PV array and wind turbines at the bus voltage.
@@ -82,6 +86,60 @@ def bus_voltage(power_kw: float) -> int:
     return DC_BUS["default_voltage_v"]
 
 
+def pv_array(pv, pv_count, inverter) -> dict | None:
+    """PV string design and roof area (needs the module datasheet values).
+
+    The PV array is connected to the MPPT inputs of the hybrid inverter(s) at
+    a high DC voltage, NOT directly to the 48 V battery bus. One string is
+    connected to each MPPT input. The number of modules per string must keep
+        N x Voc(cold)  <= maximum DC input voltage
+        N x Vmp(hot)   >= lowest MPPT voltage
+        N x Vmp(25 C)  <= highest MPPT voltage
+    Returns None when the module has no datasheet values in config.py.
+    """
+    needed = ("voc_v", "vmp_v", "isc_a", "imp_a", "voc_temp_coeff_per_c")
+    if pv_count <= 0 or not all(k in pv for k in needed):
+        return None
+
+    t_min = SYSTEM["pv_design_min_cell_c"]
+    t_max = SYSTEM["pv_design_max_cell_c"]
+    voc_cold = pv["voc_v"] * (1.0 + pv["voc_temp_coeff_per_c"] * (t_min - 25.0))
+    # Vmp falls with temperature about as fast as Pmax (conservative)
+    vmp_hot = pv["vmp_v"] * (1.0 + pv["temp_coeff_per_c"] * (t_max - 25.0))
+
+    n_min = math.ceil(SYSTEM["inverter_mppt_min_v"] / vmp_hot - 1e-9)
+    n_max = min(
+        math.floor(SYSTEM["inverter_pv_max_dc_v"] / voc_cold + 1e-9),
+        math.floor(SYSTEM["inverter_mppt_max_v"] / pv["vmp_v"] + 1e-9),
+    )
+
+    units = max(1, inverter["units"])
+    inputs = units * SYSTEM["inverter_mppt_per_unit"]
+    strings = max(inputs, math.ceil(pv_count / n_max))
+    base, extra = divmod(pv_count, strings)
+    lengths = [base + 1] * extra + [base] * (strings - extra)
+
+    area_net = pv_count * pv.get("length_m", 0.0) * pv.get("width_m", 0.0)
+
+    return {
+        "module": pv.get("datasheet_model", pv["id"]),
+        "strings": strings,
+        "modules_per_string_min": min(lengths),
+        "modules_per_string_max": max(lengths),
+        "allowed_per_string": [n_min, n_max],
+        "voc_cold_max_v": round(max(lengths) * voc_cold, 0),
+        "vmp_stc_max_v": round(max(lengths) * pv["vmp_v"], 0),
+        "vmp_hot_min_v": round(min(lengths) * vmp_hot, 0),
+        "string_isc_a": pv["isc_a"],
+        "string_imp_a": pv["imp_a"],
+        "strings_per_mppt": 1 if strings <= inputs else math.ceil(strings / inputs),
+        "mppt_range_v": [SYSTEM["inverter_mppt_min_v"], SYSTEM["inverter_mppt_max_v"]],
+        "voltage_ok": (min(lengths) >= n_min and max(lengths) <= n_max),
+        "area_net_m2": round(area_net, 1),
+        "area_gross_m2": round(area_net * SYSTEM["roof_area_factor"], 0),
+    }
+
+
 def system_design(final) -> dict:
     """Full electrical design of a simulated system (`final` from simulate)."""
     inverter = size_inverter(final)
@@ -122,6 +180,11 @@ def system_design(final) -> dict:
     pv_kw = final["pv_count"] * final["pv"]["rated_w"] / 1000.0
     wind_kw = final["wind_count"] * final["wind"]["rated_kw"]
 
+    array = pv_array(final["pv"], final["pv_count"], inverter)
+    unit_battery_a = SYSTEM.get("inverter_battery_current_a", {}).get(
+        inverter["unit_kw"]
+    )
+
     return {
         "dc_bus_v": v_bus,
         "generator_kw": round(pv_kw + wind_kw, 2),
@@ -139,12 +202,19 @@ def system_design(final) -> dict:
             ),
             "safety_factor": SYSTEM["inverter_safety_factor"],
             "max_dc_ac_ratio": SYSTEM["inverter_max_dc_ac_ratio"],
+            # datasheet battery current limit of one unit (None = unknown size)
+            "battery_current_limit_a": unit_battery_a,
         },
+        "pv_array": array,
         "battery": bank,
         "currents": {
             # each inverter unit draws its own current from the bus
             "inverter_dc_a": round(inverter["unit_kw"] * 1000.0 / v_bus, 0),
+            # PV power expressed as a current at the battery bus voltage
+            # (for comparison only: the PV strings themselves run at the
+            # string voltage, see "pv_array")
             "pv_a": round(pv_kw * 1000.0 / v_bus, 0),
+            "pv_string_a": array["string_isc_a"] if array else None,
             "wind_a": round(wind_kw * 1000.0 / v_bus, 0),
         },
     }
